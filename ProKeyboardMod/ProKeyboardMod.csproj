@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>ProKeyboardMod</AssemblyName>
+    <RootNamespace>ProKeyboardMod</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.1.0-beta.1</Version>
+
+    <!-- Auto-detect Resonite install via RESONITE_DIR or standard Windows/Linux/macOS Steam paths; override with -p:ResoniteDir=... -->
+    <ResoniteDir Condition="'$(ResoniteDir)' == '' and '$(RESONITE_DIR)' != '' and Exists('$(RESONITE_DIR)/FrooxEngine.dll')">$(RESONITE_DIR)</ResoniteDir>
+    <ResoniteDir Condition="'$(ResoniteDir)' == '' and Exists('C:/Program Files (x86)/Steam/steamapps/common/Resonite/FrooxEngine.dll')">C:\Program Files (x86)\Steam\steamapps\common\Resonite</ResoniteDir>
+    <ResoniteDir Condition="'$(ResoniteDir)' == '' and Exists('$(HOME)/.local/share/Steam/steamapps/common/Resonite/FrooxEngine.dll')">$(HOME)/.local/share/Steam/steamapps/common/Resonite</ResoniteDir>
+    <ResoniteDir Condition="'$(ResoniteDir)' == '' and Exists('$(HOME)/Library/Application Support/Steam/steamapps/common/Resonite/FrooxEngine.dll')">$(HOME)/Library/Application Support/Steam/steamapps/common/Resonite</ResoniteDir>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\words_20k.txt.gz" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(ResoniteDir)\FrooxEngine.dll')">
+    <Reference Include="FrooxEngine">
+      <HintPath>$(ResoniteDir)\FrooxEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Elements.Core">
+      <HintPath>$(ResoniteDir)\Elements.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Elements.Assets">
+      <HintPath>$(ResoniteDir)\Elements.Assets.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Renderite.Shared">
+      <HintPath>$(ResoniteDir)\Renderite.Shared.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ResoniteModLoader">
+      <HintPath>$(ResoniteDir)\Libraries\ResoniteModLoader.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(ResoniteDir)\rml_libs\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
