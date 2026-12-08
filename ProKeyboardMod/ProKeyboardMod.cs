@@ -40,10 +40,17 @@ public sealed class ProKeyboardMod : ResoniteMod
     private static readonly ModConfigurationKey<string> KeyWhisperModel =
         new("WhisperModel", "Offline Whisper model (tiny.en, base.en, or small.en)", () => "tiny.en");
 
+    [AutoRegisterConfigKey]
+    private static readonly ModConfigurationKey<bool> KeyAutoCapitalize =
+        new("AutoCapitalize", "Automatically capitalize new text fields and sentences", () => true);
+
     internal static ModConfiguration? Config;
     internal static GeometricSwipeEngine? Engine20k;
     internal static PersonalDictionary? UserDict;
     internal static ProKeyboardMod? Instance;
+
+    [ThreadStatic]
+    private static bool _suppressLeftShift;
 
     private static readonly ConditionalWeakTable<VirtualKeyboard, KeyboardController> Controllers = new();
 
@@ -75,8 +82,18 @@ public sealed class ProKeyboardMod : ResoniteMod
     [HarmonyPatch(typeof(VirtualKeyboard), "OnCommonUpdate")]
     private static class PatchVirtualKeyboardUpdate
     {
+        private static void Prefix(VirtualKeyboard __instance)
+        {
+            _suppressLeftShift = __instance != null
+                && !__instance.IsRemoved
+                && !__instance.IsDestroyed
+                && Controllers.TryGetValue(__instance, out var ctrl)
+                && ctrl.ShouldSuppressHardwareShift;
+        }
+
         private static void Postfix(VirtualKeyboard __instance)
         {
+            _suppressLeftShift = false;
             if (Config?.GetValue(KeyEnabled) == false) return;
             if (__instance == null || __instance.IsRemoved || __instance.IsDestroyed) return;
 
@@ -93,6 +110,12 @@ public sealed class ProKeyboardMod : ResoniteMod
 
             ctrl.Tick();
         }
+    }
+
+    [HarmonyPatch(typeof(InputInterface), nameof(InputInterface.SimulatePress))]
+    private static class PatchInputSimulatePress
+    {
+        private static bool Prefix(Key key) => !(_suppressLeftShift && key == Key.LeftShift);
     }
 
     private sealed class KeyboardController
@@ -116,15 +139,27 @@ public sealed class ProKeyboardMod : ResoniteMod
         private readonly Sync<string>?[] _stChipLbl = new Sync<string>?[4];
         private readonly Sync<string>?[] _stChipIns = new Sync<string>?[4];
         private readonly string[] _currentChipWords = new string[4];
+        private readonly List<VirtualKey> _symbolVks = new(24);
+        private Text? _capsLabelText;
 
         private string _tapBuffer = string.Empty;
+        private string _rawTapPrefix = string.Empty;
         private string _prevWord = string.Empty;
         private string _lastCommittedText = string.Empty;
         private string _lastObservedText = string.Empty;
+        private string _autoCapSuppressedText = string.Empty;
         private int _lastObservedCaret = -2;
+        private int _autoCapSuppressedCaret = -2;
         private int _lastCommittedChars;
         private bool _lastCommitMod;
+        private bool _capsLock;
+        private bool _shiftFromAutoCap;
+        private bool _lastShiftActive;
+        private bool _lastHoldShift;
+        private CaseMode _lastSwipeCaseMode = CaseMode.Lower;
         private bool _attached;
+
+        public bool ShouldSuppressHardwareShift => _capsLock || _shiftFromAutoCap;
 
         public KeyboardController(VirtualKeyboard vk, DynamicVariableSpace space)
         {
@@ -198,6 +233,12 @@ public sealed class ProKeyboardMod : ResoniteMod
             var capsBtn = FindKeyButton("Key_Caps");
             if (capsBtn != null) capsBtn.LocalPressed += OnCapsPressed;
 
+            foreach (var shiftName in new[] { "Key_LShift", "Key_RShift" })
+            {
+                var sb = FindKeyButton(shiftName);
+                if (sb != null) sb.LocalPressed += OnShiftPressed;
+            }
+
             foreach (var endName in new[] { "Key_Space", "Key_Enter", "Key_Period", "Key_Comma", "Num_3_Ent" })
             {
                 var eb = FindKeyButton(endName);
@@ -234,6 +275,7 @@ public sealed class ProKeyboardMod : ResoniteMod
                 _dvVoiceListening.Value.Value = _stt.IsListening;
 
             SyncWithTargetText();
+            SyncShiftState();
         }
 
         private void OnSwipePressed(IButton btn, ButtonEventData data)
@@ -274,7 +316,9 @@ public sealed class ProKeyboardMod : ResoniteMod
             if (cands.Count == 0) return;
 
             string best = cands[0].Word;
-            string ins = best + " ";
+            CaseMode caseMode = GetActiveCaseMode();
+            string formatted = GeometricSwipeEngine.ApplyCasing(best, caseMode);
+            string ins = formatted + " ";
             bool direct = Config?.GetValue(KeyDirectSwipe) ?? true;
             if (direct)
             {
@@ -293,8 +337,11 @@ public sealed class ProKeyboardMod : ResoniteMod
             if (Config?.GetValue(KeyPersonalLearning) ?? true)
                 UserDict?.LearnWord(best, _prevWord);
             _prevWord = best;
+            _lastSwipeCaseMode = caseMode;
             _stroke.Clear();
-            SetStatus($"Swiped: {best}");
+            ConsumeOneShotShift();
+            RefreshChipDisplayCasing(caseMode);
+            SetStatus($"Swiped: {formatted}");
         }
 
         private void OnLetterTapped(char ch)
@@ -307,11 +354,19 @@ public sealed class ProKeyboardMod : ResoniteMod
             RefreshTapChips();
         }
 
+        private void OnShiftPressed(IButton btn, ButtonEventData data)
+        {
+            if (_shiftFromAutoCap)
+            {
+                _shiftFromAutoCap = false;
+                _autoCapSuppressedText = _lastObservedText;
+                _autoCapSuppressedCaret = _lastObservedCaret;
+            }
+        }
+
         private void OnCapsPressed(IButton btn, ButtonEventData data)
         {
-            bool next = !(_vk.HoldShift.Value && _vk.ShiftActive.Value);
-            _vk.HoldShift.Value = next;
-            _vk.ShiftActive.Value = next;
+            SetCapsLock(!_capsLock);
         }
 
         private void CommitTapWordOnBoundary(string keyName)
@@ -367,39 +422,51 @@ public sealed class ProKeyboardMod : ResoniteMod
             bool swipe = _stSwipeMode?.Value == true;
             if (swipe && _lastCommitMod)
             {
+                CaseMode kbMode = GetActiveCaseMode();
+                CaseMode mode = kbMode != CaseMode.Lower ? kbMode : _lastSwipeCaseMode;
+                string formatted = GeometricSwipeEngine.ApplyCasing(word, mode);
                 int delLen = ComputeBackspaceCountForLastCommit();
-                string ins = word + " ";
+                string ins = formatted + " ";
                 _vk.InputInterface.TypeAppend((delLen > 0 ? new string('\b', delLen) : string.Empty) + ins, _vk.World);
                 _lastCommittedChars = ins.Length;
                 _lastCommittedText = ins;
                 _lastCommitMod = true;
+                _lastSwipeCaseMode = mode;
                 if (Config?.GetValue(KeyPersonalLearning) ?? true)
                     UserDict?.LearnWord(word, _prevWord);
                 _prevWord = word;
-                SetStatus($"Picked: {word}");
+                ConsumeOneShotShift();
+                RefreshChipDisplayCasing(mode);
+                SetStatus($"Picked: {formatted}");
             }
             else
             {
-                string ins = word + " ";
-                if (!string.IsNullOrEmpty(_tapBuffer) && word.StartsWith(_tapBuffer, StringComparison.Ordinal))
+                CaseMode mode = GeometricSwipeEngine.InferPrefixCaseMode(_rawTapPrefix, GetActiveCaseMode());
+                string formatted = GeometricSwipeEngine.ApplyCasing(word, mode);
+                string ins = formatted + " ";
+                string typed = !string.IsNullOrEmpty(_rawTapPrefix) ? _rawTapPrefix : _tapBuffer;
+                if (!string.IsNullOrEmpty(typed) && formatted.StartsWith(typed, StringComparison.Ordinal))
                 {
-                    string suffix = word[_tapBuffer.Length..];
+                    string suffix = formatted[typed.Length..];
                     _vk.InputInterface.TypeAppend(suffix + " ", _vk.World);
                 }
                 else
                 {
-                    string back = _tapBuffer.Length > 0 ? new string('\b', _tapBuffer.Length) : string.Empty;
+                    string back = typed.Length > 0 ? new string('\b', typed.Length) : string.Empty;
                     _vk.InputInterface.TypeAppend(back + ins, _vk.World);
                 }
                 _lastCommittedChars = ins.Length;
                 _lastCommittedText = ins;
                 _lastCommitMod = swipe;
+                _lastSwipeCaseMode = mode;
                 if (Config?.GetValue(KeyPersonalLearning) ?? true)
                     UserDict?.LearnWord(word, _prevWord);
                 _prevWord = word;
                 _tapBuffer = string.Empty;
+                _rawTapPrefix = string.Empty;
+                ConsumeOneShotShift();
                 if (!swipe) ResetDefaultChips();
-                SetStatus($"Inserted: {word}");
+                SetStatus($"Inserted: {formatted}");
             }
         }
 
@@ -461,15 +528,27 @@ public sealed class ProKeyboardMod : ResoniteMod
         private void OnVoicePhrase(string phrase)
         {
             if (string.IsNullOrWhiteSpace(phrase)) return;
-            string ins = phrase.Trim() + " ";
+            CaseMode mode = GetActiveCaseMode();
+            if (mode == CaseMode.Lower && (Config?.GetValue(KeyAutoCapitalize) ?? true))
+            {
+                if (!TryGetEditableTargetText(out string curText, out int caret)
+                    || GeometricSwipeEngine.ShouldAutoCapitalize(curText, caret))
+                {
+                    mode = CaseMode.CapitalizeFirst;
+                }
+            }
+
+            string formatted = GeometricSwipeEngine.ApplySentenceCasing(phrase.Trim(), mode);
+            string ins = formatted + " ";
             if (Config?.GetValue(KeyDirectVoice) ?? true)
             {
                 _vk.InputInterface.TypeAppend(ins, _vk.World);
                 _lastCommittedChars = ins.Length;
                 _lastCommittedText = ins;
                 _lastCommitMod = true;
+                ConsumeOneShotShift();
                 if (_stVoiceIns != null) _stVoiceIns.Value = string.Empty;
-                if (_stVoiceLbl != null) _stVoiceLbl.Value = $"Dictated: {phrase}";
+                if (_stVoiceLbl != null) _stVoiceLbl.Value = $"Dictated: {formatted}";
             }
             else
             {
@@ -486,7 +565,7 @@ public sealed class ProKeyboardMod : ResoniteMod
                     if (sw.Length >= 2) _prevWord = sw;
                 }
             }
-            SetStatus($"Voice: {phrase}");
+            SetStatus($"Voice: {formatted}");
         }
 
         private void SendBackspaces(int count)
@@ -542,6 +621,51 @@ public sealed class ProKeyboardMod : ResoniteMod
             return 0;
         }
 
+        private CaseMode GetActiveCaseMode()
+        {
+            if (_capsLock || _vk.HoldShift.Value) return CaseMode.AllCaps;
+            if (_vk.ShiftActive.Value) return CaseMode.CapitalizeFirst;
+            return CaseMode.Lower;
+        }
+
+        private void ConsumeOneShotShift()
+        {
+            if (!_capsLock && !_vk.HoldShift.Value && _vk.ShiftActive.Value)
+            {
+                _vk.ShiftActive.Value = false;
+                _shiftFromAutoCap = false;
+            }
+        }
+
+        private void SetCapsLock(bool enabled)
+        {
+            _capsLock = enabled;
+            _shiftFromAutoCap = false;
+            _vk.HoldShift.Value = enabled;
+            _vk.ShiftActive.Value = enabled;
+            foreach (var vk in _symbolVks)
+                vk.IgnoreShift.Value = enabled;
+            if (_capsLabelText != null)
+                _capsLabelText.Content.Value = enabled ? "CAPS ON" : "Caps";
+            RefreshChipDisplayCasing();
+        }
+
+        private void SyncShiftState()
+        {
+            if (_capsLock && !_vk.HoldShift.Value)
+                SetCapsLock(false);
+
+            bool curShift = _vk.ShiftActive.Value;
+            bool curHold = _vk.HoldShift.Value;
+            if (curShift != _lastShiftActive || curHold != _lastHoldShift)
+            {
+                _lastShiftActive = curShift;
+                _lastHoldShift = curHold;
+                if (!curShift) _shiftFromAutoCap = false;
+                RefreshChipDisplayCasing();
+            }
+        }
+
         private void SyncWithTargetText()
         {
             var tgt = _vk.TargetText;
@@ -551,6 +675,11 @@ public sealed class ProKeyboardMod : ResoniteMod
                 {
                     _lastObservedText = string.Empty;
                     _lastObservedCaret = -2;
+                    _autoCapSuppressedText = string.Empty;
+                    _autoCapSuppressedCaret = -2;
+                    _rawTapPrefix = string.Empty;
+                    _tapBuffer = string.Empty;
+                    _shiftFromAutoCap = false;
                     _lastCommitMod = false;
                     _lastCommittedChars = 0;
                     _lastCommittedText = string.Empty;
@@ -570,6 +699,25 @@ public sealed class ProKeyboardMod : ResoniteMod
 
             var ctx = GeometricSwipeEngine.ExtractCaretContext(curText, curCaret);
             _prevWord = ctx.PrevWord;
+            _rawTapPrefix = (ctx.AtWordEnd && ctx.ActiveWordStart < ctx.Caret)
+                ? curText[ctx.ActiveWordStart..ctx.Caret]
+                : string.Empty;
+
+            if ((Config?.GetValue(KeyAutoCapitalize) ?? true) && !_capsLock && !_vk.HoldShift.Value)
+            {
+                bool shouldCap = GeometricSwipeEngine.ShouldAutoCapitalize(curText, ctx.Caret);
+                bool suppressed = curText == _autoCapSuppressedText && ctx.Caret == _autoCapSuppressedCaret;
+                if (shouldCap && !suppressed && !_vk.ShiftActive.Value)
+                {
+                    _vk.ShiftActive.Value = true;
+                    _shiftFromAutoCap = true;
+                }
+                else if (!shouldCap && _shiftFromAutoCap)
+                {
+                    _vk.ShiftActive.Value = false;
+                    _shiftFromAutoCap = false;
+                }
+            }
 
             if (_lastCommitMod && !string.IsNullOrEmpty(_lastCommittedText))
             {
@@ -593,7 +741,7 @@ public sealed class ProKeyboardMod : ResoniteMod
                 {
                     RefreshTapChips(suppressStatus: _stt.IsListening);
                     if (!_stt.IsListening)
-                        SetStatus(_stSwipeMode?.Value == true ? $"Edit: {_tapBuffer}" : $"Tap: {_tapBuffer}");
+                        SetStatus(_stSwipeMode?.Value == true ? $"Edit: {_rawTapPrefix}" : $"Tap: {_rawTapPrefix}");
                 }
                 else
                 {
@@ -612,11 +760,11 @@ public sealed class ProKeyboardMod : ResoniteMod
             {
                 string lbl = i < sugs.Count ? sugs[i].Label : string.Empty;
                 _currentChipWords[i] = lbl;
-                if (_stChipLbl[i] != null) _stChipLbl[i]!.Value = lbl;
                 if (_stChipIns[i] != null) _stChipIns[i]!.Value = string.Empty;
             }
+            RefreshChipDisplayCasing();
             if (!suppressStatus)
-                SetStatus($"Tap: {_tapBuffer}");
+                SetStatus($"Tap: {(!string.IsNullOrEmpty(_rawTapPrefix) ? _rawTapPrefix : _tapBuffer)}");
         }
 
         private void UpgradeKeyboardLayout()
@@ -659,8 +807,20 @@ public sealed class ProKeyboardMod : ResoniteMod
                 ("Key_Period", Key.Period, ".", ">"),
                 ("Key_Slash", Key.Slash, "/", "?"),
             };
+            _symbolVks.Clear();
             foreach (var s in symKeys)
-                ConfigureKeyVirtual(s.Name, s.Key, s.Lower, s.Shift, ignoreShift: false);
+            {
+                var vkSym = ConfigureKeyVirtual(s.Name, s.Key, s.Lower, s.Shift, ignoreShift: _capsLock);
+                if (vkSym != null) _symbolVks.Add(vkSym);
+            }
+
+            var capsSlot = FindKeySlot("Key_Caps");
+            if (capsSlot != null)
+            {
+                var capsVk = capsSlot.GetComponent<VirtualKey>();
+                if (capsVk != null) capsVk.Enabled = false;
+                _capsLabelText = capsSlot.FindChild("Label", false, false, 1)?.GetComponent<Text>();
+            }
 
             (string Name, Key Key, string Append)[] numKeys =
             {
@@ -730,15 +890,16 @@ public sealed class ProKeyboardMod : ResoniteMod
 
         private Slot? FindKeySlot(string slotName) => _canvasSlot?.FindChild(slotName, false, false, 3);
 
-        private void ConfigureKeyVirtual(string slotName, Key key, string lower, string shift, bool ignoreShift)
+        private VirtualKey? ConfigureKeyVirtual(string slotName, Key key, string lower, string shift, bool ignoreShift)
         {
             var vk = FindKeySlot(slotName)?.GetComponent<VirtualKey>();
-            if (vk == null) return;
+            if (vk == null) return null;
             vk.TargetKey.Value = key;
             vk.ShiftTargetKey.Value = key;
             vk.AppendString.Value = lower;
             vk.ShiftAppendString.Value = shift;
             vk.IgnoreShift.Value = ignoreShift;
+            return vk;
         }
 
         private void ConfigureLetterKey(char ch, Key key)
@@ -761,15 +922,16 @@ public sealed class ProKeyboardMod : ResoniteMod
 
         private void UpdateSwipePreviewChips(List<SwipeCandidate> cands)
         {
+            CaseMode mode = GetActiveCaseMode();
             for (int i = 0; i < 4; i++)
             {
                 string w = i < cands.Count ? cands[i].Word : string.Empty;
                 _currentChipWords[i] = w;
-                if (_stChipLbl[i] != null) _stChipLbl[i]!.Value = w;
                 if (_stChipIns[i] != null) _stChipIns[i]!.Value = string.Empty;
             }
+            RefreshChipDisplayCasing(mode);
             if (cands.Count > 0)
-                SetStatus($"Swipe -> {cands[0].Word}");
+                SetStatus($"Swipe -> {GeometricSwipeEngine.ApplyCasing(cands[0].Word, mode)}");
         }
 
         private void ResetDefaultChips()
@@ -778,8 +940,18 @@ public sealed class ProKeyboardMod : ResoniteMod
             for (int i = 0; i < 4; i++)
             {
                 _currentChipWords[i] = defs[i];
-                if (_stChipLbl[i] != null) _stChipLbl[i]!.Value = defs[i];
                 if (_stChipIns[i] != null) _stChipIns[i]!.Value = string.Empty;
+            }
+            RefreshChipDisplayCasing();
+        }
+
+        private void RefreshChipDisplayCasing(CaseMode? overrideMode = null)
+        {
+            CaseMode mode = overrideMode ?? GeometricSwipeEngine.InferPrefixCaseMode(_rawTapPrefix, GetActiveCaseMode());
+            for (int i = 0; i < 4; i++)
+            {
+                if (_stChipLbl[i] != null)
+                    _stChipLbl[i]!.Value = GeometricSwipeEngine.ApplyCasing(_currentChipWords[i], mode);
             }
         }
 

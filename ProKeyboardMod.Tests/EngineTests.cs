@@ -214,4 +214,43 @@ public sealed class EngineTests
         Assert.Equal(0, c6.Caret);
         Assert.True(c6.AtWordEnd);
     }
+
+    [Theory]
+    [InlineData("", 0, true)]
+    [InlineData("   ", 3, true)]
+    [InlineData("hello\n", 6, true)]
+    [InlineData("Hello. ", 7, true)]
+    [InlineData("Wait!  ", 7, true)]
+    [InlineData("Really? ", 8, true)]
+    [InlineData("Hello.", 6, false)]
+    [InlineData("hel", 3, false)]
+    [InlineData("hello ", 6, false)]
+    [InlineData("hello world", 5, false)]
+    public void ShouldAutoCapitalizeDetectsSentencesAndEmptyFields(string text, int caret, bool expected)
+    {
+        Assert.Equal(expected, GeometricSwipeEngine.ShouldAutoCapitalize(text, caret));
+    }
+
+    [Fact]
+    public void ApplyCasingAndSentenceCasingWorkAcrossAllModes()
+    {
+        Assert.Equal("hello", GeometricSwipeEngine.ApplyCasing("hello", CaseMode.Lower));
+        Assert.Equal("Hello", GeometricSwipeEngine.ApplyCasing("hello", CaseMode.CapitalizeFirst));
+        Assert.Equal("HELLO", GeometricSwipeEngine.ApplyCasing("hello", CaseMode.AllCaps));
+
+        Assert.Equal("hello. how are you? great!", GeometricSwipeEngine.ApplySentenceCasing("hello. how are you? great!", CaseMode.Lower));
+        Assert.Equal("Hello. How are you? Great!", GeometricSwipeEngine.ApplySentenceCasing("hello. how are you? great!", CaseMode.CapitalizeFirst));
+        Assert.Equal("HELLO. HOW ARE YOU? GREAT!", GeometricSwipeEngine.ApplySentenceCasing("hello. how are you? great!", CaseMode.AllCaps));
+    }
+
+    [Theory]
+    [InlineData("He", CaseMode.Lower, CaseMode.CapitalizeFirst)]
+    [InlineData("HE", CaseMode.Lower, CaseMode.AllCaps)]
+    [InlineData("he", CaseMode.CapitalizeFirst, CaseMode.Lower)]
+    [InlineData("", CaseMode.CapitalizeFirst, CaseMode.CapitalizeFirst)]
+    [InlineData("he", CaseMode.AllCaps, CaseMode.AllCaps)]
+    public void InferPrefixCaseModeRespectsTypedPrefixAndKeyboardMode(string prefix, CaseMode kbMode, CaseMode expected)
+    {
+        Assert.Equal(expected, GeometricSwipeEngine.InferPrefixCaseMode(prefix, kbMode));
+    }
 }

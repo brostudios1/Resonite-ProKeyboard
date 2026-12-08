@@ -4,8 +4,16 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 
 namespace ProKeyboardMod;
+
+public enum CaseMode
+{
+    Lower = 0,
+    CapitalizeFirst = 1,
+    AllCaps = 2,
+}
 
 public readonly record struct Vec2(float X, float Y)
 {
@@ -359,6 +367,107 @@ public sealed class GeometricSwipeEngine
             : string.Empty;
 
         return new CaretContext(activeWord, prevWord, wordStart, caret, atWordEnd);
+    }
+
+    public static bool ShouldAutoCapitalize(string? text, int caretPosition)
+    {
+        if (string.IsNullOrEmpty(text)) return true;
+
+        int caret = (caretPosition < 0 || caretPosition > text.Length) ? text.Length : caretPosition;
+        if (caret == 0) return true;
+
+        int i = caret - 1;
+        bool sawSpaceOrTab = false;
+        while (i >= 0 && (text[i] == ' ' || text[i] == '\t'))
+        {
+            sawSpaceOrTab = true;
+            i--;
+        }
+
+        if (i < 0) return true; // Only spaces/tabs before caret
+        if (text[i] == '\n' || text[i] == '\r') return true;
+        if (sawSpaceOrTab && (text[i] == '.' || text[i] == '!' || text[i] == '?')) return true;
+
+        return false;
+    }
+
+    public static string ApplyCasing(string text, CaseMode mode)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        switch (mode)
+        {
+            case CaseMode.AllCaps:
+                return text.ToUpperInvariant();
+            case CaseMode.CapitalizeFirst:
+            {
+                char[] chars = text.ToCharArray();
+                for (int i = 0; i < chars.Length; i++)
+                {
+                    if (char.IsLetter(chars[i]))
+                    {
+                        chars[i] = char.ToUpperInvariant(chars[i]);
+                        break;
+                    }
+                }
+                return new string(chars);
+            }
+            default:
+                return text;
+        }
+    }
+
+    public static string ApplySentenceCasing(string phrase, CaseMode mode)
+    {
+        if (string.IsNullOrEmpty(phrase)) return string.Empty;
+        if (mode == CaseMode.AllCaps) return phrase.ToUpperInvariant();
+        if (mode == CaseMode.Lower) return phrase;
+
+        var sb = new StringBuilder(phrase.Length);
+        bool capNext = true;
+        for (int i = 0; i < phrase.Length; i++)
+        {
+            char c = phrase[i];
+            if (capNext && char.IsLetter(c))
+            {
+                sb.Append(char.ToUpperInvariant(c));
+                capNext = false;
+            }
+            else
+            {
+                sb.Append(c);
+                if (c == '.' || c == '!' || c == '?' || c == '\n' || c == '\r')
+                    capNext = true;
+                else if (capNext && !char.IsWhiteSpace(c))
+                    capNext = false;
+            }
+        }
+        return sb.ToString();
+    }
+
+    public static CaseMode InferPrefixCaseMode(string? rawPrefix, CaseMode keyboardMode)
+    {
+        if (keyboardMode == CaseMode.AllCaps) return CaseMode.AllCaps;
+        if (string.IsNullOrEmpty(rawPrefix)) return keyboardMode;
+
+        int letterCount = 0;
+        bool allUpper = true;
+        foreach (char c in rawPrefix)
+        {
+            if (char.IsLetter(c))
+            {
+                letterCount++;
+                if (!char.IsUpper(c))
+                    allUpper = false;
+            }
+        }
+
+        if (letterCount >= 2 && allUpper) return CaseMode.AllCaps;
+        foreach (char c in rawPrefix)
+        {
+            if (char.IsLetter(c))
+                return char.IsUpper(c) ? CaseMode.CapitalizeFirst : CaseMode.Lower;
+        }
+        return keyboardMode;
     }
 
     private static WordTemplate? BuildTemplate(string word, int rank)
