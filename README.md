@@ -60,3 +60,10 @@ dotnet build ProKeyboardMod/ProKeyboardMod.csproj -c Release
 - **Word List:** Built on MIT-licensed `first20hours/google-10000-english` (`20k.txt`).
 - **Voice-to-Text:** Powered by MIT-licensed [Whisper.net](https://github.com/sandrohanea/whisper.net) (`whisper.cpp`).
 - **Patching / Mod Loader:** [Lib.Harmony](https://github.com/pardeike/Harmony) (MIT) and [ResoniteModLoader](https://github.com/resonite-modding-group/ResoniteModLoader) (LGPL-3.0).
+
+---
+
+## AI-Assisted Development Disclosure
+
+Code, layout tooling, tests, and documentation in this repository were generated and iterated with the assistance of Google's **Gemini** AI model, with human direction, testing, and review in Resonite.
+
