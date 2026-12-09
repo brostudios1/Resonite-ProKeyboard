@@ -253,4 +253,35 @@ public sealed class EngineTests
     {
         Assert.Equal(expected, GeometricSwipeEngine.InferPrefixCaseMode(prefix, kbMode));
     }
+
+    [Fact]
+    public void ResolveRuntimeBaseDirFindsRmlLibsForLinuxAndWindowsRids()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"prokb_rid_{Guid.NewGuid():N}");
+        try
+        {
+            string rmlLibs = Path.Combine(tmp, "rml_libs");
+            string linuxDir = Path.Combine(rmlLibs, "runtimes", "linux-x64");
+            string winDir = Path.Combine(rmlLibs, "runtimes", "win-x64");
+            Directory.CreateDirectory(linuxDir);
+            Directory.CreateDirectory(winDir);
+            File.WriteAllBytes(Path.Combine(linuxDir, "libwhisper.so"), Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(winDir, "whisper.dll"), Array.Empty<byte>());
+
+            string[] candidates =
+            {
+                Path.Combine(tmp, "missing"),
+                rmlLibs,
+                tmp,
+            };
+
+            Assert.Equal(rmlLibs, OfflineWhisperStt.ResolveRuntimeBaseDir(candidates, "linux-x64", "libwhisper.so"));
+            Assert.Equal(rmlLibs, OfflineWhisperStt.ResolveRuntimeBaseDir(candidates, "win-x64", "whisper.dll"));
+            Assert.Null(OfflineWhisperStt.ResolveRuntimeBaseDir(candidates, "macos-arm64", "libwhisper.dylib"));
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
 }

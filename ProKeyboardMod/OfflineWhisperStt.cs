@@ -104,6 +104,20 @@ public sealed class OfflineWhisperStt : IDisposable
         return $"{os}-{arch}";
     }
 
+    public static string? ResolveRuntimeBaseDir(IEnumerable<string> candidateRoots, string rid, string libFile)
+    {
+        foreach (string root in candidateRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            if (File.Exists(Path.Combine(root, "runtimes", rid, libFile))
+                || File.Exists(Path.Combine(root, libFile)))
+            {
+                return root;
+            }
+        }
+        return null;
+    }
+
     public static void ConfigureNativeLibraryPath()
     {
         try
@@ -113,21 +127,25 @@ public sealed class OfflineWhisperStt : IDisposable
             string libFile = OperatingSystem.IsWindows() ? "whisper.dll"
                 : OperatingSystem.IsMacOS() ? "libwhisper.dylib"
                 : "libwhisper.so";
-            string whisperAsmDir = Path.GetDirectoryName(typeof(WhisperFactory).Assembly.Location) ?? AppContext.BaseDirectory;
-            string? modRoot = Directory.GetParent(whisperAsmDir)?.FullName;
+            string whisperAsmDir = Path.GetDirectoryName(typeof(WhisperFactory).Assembly.Location) ?? string.Empty;
+            string modDir = Path.GetDirectoryName(typeof(OfflineWhisperStt).Assembly.Location) ?? string.Empty;
+            string? modRoot = !string.IsNullOrEmpty(modDir)
+                ? Directory.GetParent(modDir)?.FullName
+                : (!string.IsNullOrEmpty(whisperAsmDir) ? Directory.GetParent(whisperAsmDir)?.FullName : null);
+
             string[] candidates =
             {
-                Path.Combine(whisperAsmDir, "runtimes", rid, libFile),
-                Path.Combine(whisperAsmDir, libFile),
-                modRoot != null ? Path.Combine(modRoot, "rml_libs", "runtimes", rid, libFile) : string.Empty,
+                whisperAsmDir,
+                modRoot != null ? Path.Combine(modRoot, "rml_libs") : string.Empty,
+                Path.Combine(AppContext.BaseDirectory, "rml_libs"),
+                AppContext.BaseDirectory,
             };
-            foreach (string c in candidates)
+
+            string? baseDir = ResolveRuntimeBaseDir(candidates, rid, libFile);
+            if (!string.IsNullOrEmpty(baseDir))
             {
-                if (!string.IsNullOrEmpty(c) && File.Exists(c))
-                {
-                    RuntimeOptions.LibraryPath = c;
-                    return;
-                }
+                // NativeLibraryLoader appends "<dir>/runtimes/<rid>/<lib>" to Path.GetDirectoryName(LibraryPath).
+                RuntimeOptions.LibraryPath = Path.Combine(baseDir, "Whisper.net.dll");
             }
         }
         catch
