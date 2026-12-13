@@ -289,11 +289,11 @@ public sealed class EngineTests
     public void ResolveRmlRootHandlesEmptyLocationAndRmlModsParent()
     {
         string baseDir = Path.Combine(Path.GetTempPath(), "ResoniteBase");
-        Assert.Equal(baseDir, ProKeyboardMod.ResolveRmlRoot(string.Empty, baseDir));
-        Assert.Equal(baseDir, ProKeyboardMod.ResolveRmlRoot(null, baseDir));
+        Assert.Equal(baseDir, RmlPathHelper.ResolveRmlRoot(string.Empty, baseDir));
+        Assert.Equal(baseDir, RmlPathHelper.ResolveRmlRoot(null, baseDir));
 
         string modDll = Path.Combine(baseDir, "rml_mods", "ProKeyboardMod.dll");
-        Assert.Equal(baseDir, ProKeyboardMod.ResolveRmlRoot(modDll, "/fallback"));
+        Assert.Equal(baseDir, RmlPathHelper.ResolveRmlRoot(modDll, "/fallback"));
     }
 
     [Fact]

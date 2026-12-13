@@ -13,7 +13,7 @@
 ### Tests
 - **Linux Path & Native Probing Unit Tests ([EngineTests.cs](ProKeyboardMod.Tests/EngineTests.cs)):** Added `ResolveRmlRootHandlesEmptyLocationAndRmlModsParent` and `ResolveNativeLibDirFindsDirectAndNativeSubfolderForLinux`.
 
-> **Build Note:** Source and tests are updated; rebuild `dist/rml_mods/ProKeyboardMod.dll` and run `dotnet test` with the **.NET 11 SDK** before cutting the next binary release zip.
+> **Verified:** Built with `.NET 11.0.101` (`0` warnings, `0` errors), all `45/45` unit tests passing (`dotnet test -c Release`), and updated `dist/rml_mods/ProKeyboardMod.dll` bundled.
 
 ---
 

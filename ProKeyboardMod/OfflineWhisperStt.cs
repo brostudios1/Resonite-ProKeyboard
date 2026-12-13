@@ -169,10 +169,10 @@ public sealed class OfflineWhisperStt : IDisposable
                 : OperatingSystem.IsMacOS() ? "libwhisper.dylib"
                 : "libwhisper.so";
 
-            string? whisperLoc = ProKeyboardMod.SafeGetAssemblyLocation(typeof(WhisperFactory).Assembly);
-            string? modLoc = ProKeyboardMod.SafeGetAssemblyLocation(typeof(OfflineWhisperStt).Assembly);
+            string? whisperLoc = RmlPathHelper.SafeGetAssemblyLocation(typeof(WhisperFactory).Assembly);
+            string? modLoc = RmlPathHelper.SafeGetAssemblyLocation(typeof(OfflineWhisperStt).Assembly);
             string whisperAsmDir = !string.IsNullOrEmpty(whisperLoc) ? (Path.GetDirectoryName(whisperLoc) ?? string.Empty) : string.Empty;
-            string modRoot = ProKeyboardMod.ResolveRmlRoot(modLoc, AppContext.BaseDirectory);
+            string modRoot = RmlPathHelper.ResolveRmlRoot(modLoc, AppContext.BaseDirectory);
 
             string[] candidates =
             {
