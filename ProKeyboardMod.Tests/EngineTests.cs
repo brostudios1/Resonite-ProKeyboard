@@ -284,4 +284,39 @@ public sealed class EngineTests
             if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
         }
     }
+
+    [Fact]
+    public void ResolveRmlRootHandlesEmptyLocationAndRmlModsParent()
+    {
+        string baseDir = Path.Combine(Path.GetTempPath(), "ResoniteBase");
+        Assert.Equal(baseDir, ProKeyboardMod.ResolveRmlRoot(string.Empty, baseDir));
+        Assert.Equal(baseDir, ProKeyboardMod.ResolveRmlRoot(null, baseDir));
+
+        string modDll = Path.Combine(baseDir, "rml_mods", "ProKeyboardMod.dll");
+        Assert.Equal(baseDir, ProKeyboardMod.ResolveRmlRoot(modDll, "/fallback"));
+    }
+
+    [Fact]
+    public void ResolveNativeLibDirFindsDirectAndNativeSubfolderForLinux()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), $"prokb_nat_{Guid.NewGuid():N}");
+        try
+        {
+            string direct = Path.Combine(tmp, "a", "runtimes", "linux-x64");
+            string nested = Path.Combine(tmp, "b", "runtimes", "linux-x64", "native");
+            Directory.CreateDirectory(direct);
+            Directory.CreateDirectory(nested);
+            File.WriteAllBytes(Path.Combine(direct, "libwhisper.so"), Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(nested, "libwhisper.so"), Array.Empty<byte>());
+
+            Assert.Equal(direct, OfflineWhisperStt.ResolveNativeLibDir(new[] { Path.Combine(tmp, "a") }, "linux-x64", "libwhisper.so"));
+            Assert.Equal(nested, OfflineWhisperStt.ResolveNativeLibDir(new[] { Path.Combine(tmp, "b") }, "linux-x64", "libwhisper.so"));
+            Assert.Equal(new[] { "libggml-base-whisper.so", "libggml-cpu-whisper.so", "libggml-whisper.so", "libwhisper.so" },
+                OfflineWhisperStt.GetUnixPreloadOrder(isMacOs: false));
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, recursive: true);
+        }
+    }
 }

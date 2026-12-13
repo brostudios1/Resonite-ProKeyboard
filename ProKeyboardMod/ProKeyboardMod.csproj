@@ -27,29 +27,29 @@
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
   </ItemGroup>
 
-  <ItemGroup Condition="Exists('$(ResoniteDir)\FrooxEngine.dll')">
+  <ItemGroup Condition="Exists('$(ResoniteDir)/FrooxEngine.dll')">
     <Reference Include="FrooxEngine">
-      <HintPath>$(ResoniteDir)\FrooxEngine.dll</HintPath>
+      <HintPath>$(ResoniteDir)/FrooxEngine.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Elements.Core">
-      <HintPath>$(ResoniteDir)\Elements.Core.dll</HintPath>
+      <HintPath>$(ResoniteDir)/Elements.Core.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Elements.Assets">
-      <HintPath>$(ResoniteDir)\Elements.Assets.dll</HintPath>
+      <HintPath>$(ResoniteDir)/Elements.Assets.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Renderite.Shared">
-      <HintPath>$(ResoniteDir)\Renderite.Shared.dll</HintPath>
+      <HintPath>$(ResoniteDir)/Renderite.Shared.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="ResoniteModLoader">
-      <HintPath>$(ResoniteDir)\Libraries\ResoniteModLoader.dll</HintPath>
+      <HintPath>$(ResoniteDir)/Libraries/ResoniteModLoader.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="0Harmony">
-      <HintPath>$(ResoniteDir)\rml_libs\0Harmony.dll</HintPath>
+      <HintPath>$(ResoniteDir)/rml_libs/0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

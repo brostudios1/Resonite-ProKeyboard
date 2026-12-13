@@ -104,12 +104,17 @@ public sealed class OfflineWhisperStt : IDisposable
         return $"{os}-{arch}";
     }
 
+    private static readonly object NativeSync = new();
+    private static bool _resolverRegistered;
+    private static string? _resolvedNativeDir;
+
     public static string? ResolveRuntimeBaseDir(IEnumerable<string> candidateRoots, string rid, string libFile)
     {
         foreach (string root in candidateRoots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
             if (File.Exists(Path.Combine(root, "runtimes", rid, libFile))
+                || File.Exists(Path.Combine(root, "runtimes", rid, "native", libFile))
                 || File.Exists(Path.Combine(root, libFile)))
             {
                 return root;
@@ -118,34 +123,110 @@ public sealed class OfflineWhisperStt : IDisposable
         return null;
     }
 
+    public static string? ResolveNativeLibDir(IEnumerable<string> candidateRoots, string rid, string libFile)
+    {
+        foreach (string root in candidateRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            string[] candidates =
+            {
+                Path.Combine(root, "runtimes", rid, libFile),
+                Path.Combine(root, "runtimes", rid, "native", libFile),
+                Path.Combine(root, libFile),
+            };
+            foreach (string candidate in candidates)
+            {
+                if (File.Exists(candidate))
+                    return Path.GetDirectoryName(candidate);
+            }
+        }
+        return null;
+    }
+
+    public static IReadOnlyList<string> GetUnixPreloadOrder(bool isMacOs) => isMacOs
+        ? new[] { "libggml-base-whisper.dylib", "libggml-blas-whisper.dylib", "libggml-cpu-whisper.dylib", "libggml-metal-whisper.dylib", "libggml-whisper.dylib", "libwhisper.dylib" }
+        : new[] { "libggml-base-whisper.so", "libggml-cpu-whisper.so", "libggml-whisper.so", "libwhisper.so" };
+
+    public static void PreloadUnixNativeDependencies(string? nativeDir)
+    {
+        if (string.IsNullOrWhiteSpace(nativeDir) || !Directory.Exists(nativeDir)) return;
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+
+        foreach (string file in GetUnixPreloadOrder(OperatingSystem.IsMacOS()))
+        {
+            string fullPath = Path.Combine(nativeDir, file);
+            if (File.Exists(fullPath))
+                NativeLibrary.TryLoad(fullPath, out _);
+        }
+    }
+
     public static void ConfigureNativeLibraryPath()
     {
         try
         {
-            if (!string.IsNullOrEmpty(RuntimeOptions.LibraryPath)) return;
             string rid = ResolveRuntimeRid();
             string libFile = OperatingSystem.IsWindows() ? "whisper.dll"
                 : OperatingSystem.IsMacOS() ? "libwhisper.dylib"
                 : "libwhisper.so";
-            string whisperAsmDir = Path.GetDirectoryName(typeof(WhisperFactory).Assembly.Location) ?? string.Empty;
-            string modDir = Path.GetDirectoryName(typeof(OfflineWhisperStt).Assembly.Location) ?? string.Empty;
-            string? modRoot = !string.IsNullOrEmpty(modDir)
-                ? Directory.GetParent(modDir)?.FullName
-                : (!string.IsNullOrEmpty(whisperAsmDir) ? Directory.GetParent(whisperAsmDir)?.FullName : null);
+
+            string? whisperLoc = ProKeyboardMod.SafeGetAssemblyLocation(typeof(WhisperFactory).Assembly);
+            string? modLoc = ProKeyboardMod.SafeGetAssemblyLocation(typeof(OfflineWhisperStt).Assembly);
+            string whisperAsmDir = !string.IsNullOrEmpty(whisperLoc) ? (Path.GetDirectoryName(whisperLoc) ?? string.Empty) : string.Empty;
+            string modRoot = ProKeyboardMod.ResolveRmlRoot(modLoc, AppContext.BaseDirectory);
 
             string[] candidates =
             {
                 whisperAsmDir,
-                modRoot != null ? Path.Combine(modRoot, "rml_libs") : string.Empty,
+                Path.Combine(modRoot, "rml_libs"),
                 Path.Combine(AppContext.BaseDirectory, "rml_libs"),
+                modRoot,
                 AppContext.BaseDirectory,
             };
 
             string? baseDir = ResolveRuntimeBaseDir(candidates, rid, libFile);
-            if (!string.IsNullOrEmpty(baseDir))
+            string? nativeDir = ResolveNativeLibDir(candidates, rid, libFile);
+
+            if (!string.IsNullOrEmpty(baseDir) && string.IsNullOrEmpty(RuntimeOptions.LibraryPath))
             {
                 // NativeLibraryLoader appends "<dir>/runtimes/<rid>/<lib>" to Path.GetDirectoryName(LibraryPath).
                 RuntimeOptions.LibraryPath = Path.Combine(baseDir, "Whisper.net.dll");
+            }
+
+            if (!string.IsNullOrEmpty(nativeDir))
+            {
+                _resolvedNativeDir = nativeDir;
+                PreloadUnixNativeDependencies(nativeDir);
+
+                lock (NativeSync)
+                {
+                    if (!_resolverRegistered)
+                    {
+                        _resolverRegistered = true;
+                        NativeLibrary.SetDllImportResolver(typeof(WhisperFactory).Assembly, (libraryName, _, _) =>
+                        {
+                            string? dir = _resolvedNativeDir;
+                            if (string.IsNullOrEmpty(dir)) return IntPtr.Zero;
+
+                            string ext = OperatingSystem.IsWindows() ? ".dll"
+                                : OperatingSystem.IsMacOS() ? ".dylib"
+                                : ".so";
+                            string stem = libraryName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)
+                                ? libraryName[..^ext.Length]
+                                : libraryName;
+                            string[] names = OperatingSystem.IsWindows()
+                                ? new[] { stem + ext }
+                                : new[] { stem + ext, stem.StartsWith("lib", StringComparison.Ordinal) ? stem + ext : "lib" + stem + ext };
+
+                            foreach (string n in names)
+                            {
+                                string full = Path.Combine(dir, n);
+                                if (File.Exists(full) && NativeLibrary.TryLoad(full, out IntPtr handle))
+                                    return handle;
+                            }
+                            return IntPtr.Zero;
+                        });
+                    }
+                }
             }
         }
         catch

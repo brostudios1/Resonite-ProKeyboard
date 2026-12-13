@@ -60,9 +60,9 @@ public sealed class ProKeyboardMod : ResoniteMod
         Config = GetConfiguration();
         Config?.Save(true);
 
-        string modDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory;
-        string rmlRoot = Directory.GetParent(modDir)?.FullName ?? AppContext.BaseDirectory;
+        string rmlRoot = ResolveRmlRoot(SafeGetAssemblyLocation(Assembly.GetExecutingAssembly()), AppContext.BaseDirectory);
         string cfgDir = Path.Combine(rmlRoot, "rml_config", "ProKeyboard");
+        try { Directory.CreateDirectory(cfgDir); } catch { /* handled on write */ }
 
         UserDict = new PersonalDictionary(Path.Combine(cfgDir, "user_dict.json"));
         Engine20k = new GeometricSwipeEngine();
@@ -72,10 +72,52 @@ public sealed class ProKeyboardMod : ResoniteMod
         harmony.PatchAll(typeof(ProKeyboardMod).Assembly);
     }
 
+    internal static string? SafeGetAssemblyLocation(Assembly? asm)
+    {
+        try
+        {
+            string? loc = asm?.Location;
+            return string.IsNullOrWhiteSpace(loc) ? null : loc;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string ResolveRmlRoot(string? assemblyLocation, string baseDirectory)
+    {
+        string fallback = string.IsNullOrWhiteSpace(baseDirectory)
+            ? Directory.GetCurrentDirectory()
+            : baseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        if (string.IsNullOrWhiteSpace(assemblyLocation))
+            return fallback;
+
+        string trimmed = assemblyLocation.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (trimmed.Length == 0)
+            return fallback;
+
+        string? modDir;
+        try { modDir = Path.GetDirectoryName(trimmed); }
+        catch (ArgumentException) { return fallback; }
+
+        if (string.IsNullOrWhiteSpace(modDir))
+            return fallback;
+
+        string dirName = Path.GetFileName(modDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.Equals(dirName, "rml_mods", StringComparison.OrdinalIgnoreCase))
+        {
+            string? parent = Path.GetDirectoryName(modDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            return string.IsNullOrWhiteSpace(parent) ? fallback : parent;
+        }
+
+        return fallback;
+    }
+
     internal static string GetModelsDir()
     {
-        string modDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppContext.BaseDirectory;
-        string rmlRoot = Directory.GetParent(modDir)?.FullName ?? AppContext.BaseDirectory;
+        string rmlRoot = ResolveRmlRoot(SafeGetAssemblyLocation(Assembly.GetExecutingAssembly()), AppContext.BaseDirectory);
         return Path.Combine(rmlRoot, "rml_config", "ProKeyboard", "models");
     }
 
