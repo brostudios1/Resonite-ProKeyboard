@@ -63,7 +63,7 @@ public sealed class ProKeyboardMod : ResoniteMod
 {
     public override string Name => "ProKeyboardMod";
     public override string Author => "ProKeyboard";
-    public override string Version => "0.1.0-beta.1";
+    public override string Version => "0.1.0-beta.2";
     public override string Link => "https://github.com/brostudios1/Resonite-ProKeyboard";
 
     [AutoRegisterConfigKey]

@@ -1,8 +1,8 @@
-# Resonite ProKeyboard (Beta `v0.1.0-beta.1`)
+# Resonite ProKeyboard (Beta `v0.1.0-beta.2`)
 
 A modern VR keyboard for Resonite that makes typing fast and effortless. Swipe to type with smart suggestions that learn your words, speak using offline voice-to-text, and edit any message with a live preview bar. Works on Windows, Linux, and macOS, and can even be shared in-world without the mod.
 
-> **Status:** Public Beta (`v0.1.0-beta.1`). Both the drag-and-drop in-world item and the companion ResoniteModLoader (`RML`) mod are included in the release bundle, packaged with standard POSIX forward-slash (`/`) paths so it extracts cleanly on Linux, macOS, and Windows.
+> **Status:** Public Beta (`v0.1.0-beta.2`). Both the drag-and-drop in-world item and the companion ResoniteModLoader (`RML`) mod are included in the release bundle, packaged with standard POSIX forward-slash (`/`) paths so it extracts cleanly on Linux, macOS, and Windows.
 
 ---
 
@@ -47,15 +47,15 @@ If you already use ResoniteModLoader `5.0.5` or newer on Resonite `.NET 11`, ski
 Yes — **you just extract the release zip directly into your Resonite folder**. It uses standard `/` paths and keeps the `rml_mods/` and `rml_libs/` folder structure intact, and `ProKeyboardMod` + `Whisper.net` automatically pick the right native library for your OS (`win-x64`, `linux-x64`, `linux-arm64`, or `macos-arm64`). You don't need to delete or sort the other OS folders.
 
 ### Windows
-1. Download **`Resonite-ProKeyboard-v0.1.0-beta.1.zip`** from **[Releases](https://github.com/brostudios1/Resonite-ProKeyboard/releases)**.
+1. Download **`Resonite-ProKeyboard-v0.1.0-beta.2.zip`** from **[Releases](https://github.com/brostudios1/Resonite-ProKeyboard/releases)**.
 2. Open your Resonite folder (`Steam -> Resonite -> Manage -> Browse local files`).
 3. Extract the zip contents straight into that Resonite folder (merge `rml_mods` and `rml_libs` when asked — keep `0Harmony.dll` inside `rml_libs/`).
 
 ### Linux
-1. Download **`Resonite-ProKeyboard-v0.1.0-beta.1.zip`** from **[Releases](https://github.com/brostudios1/Resonite-ProKeyboard/releases)**.
+1. Download **`Resonite-ProKeyboard-v0.1.0-beta.2.zip`** from **[Releases](https://github.com/brostudios1/Resonite-ProKeyboard/releases)**.
 2. Unzip it straight into your Resonite directory (change the path if yours is on another drive):
    ```bash
-   unzip -o ~/Downloads/Resonite-ProKeyboard-v0.1.0-beta.1.zip -d ~/.local/share/Steam/steamapps/common/Resonite
+   unzip -o ~/Downloads/Resonite-ProKeyboard-v0.1.0-beta.2.zip -d ~/.local/share/Steam/steamapps/common/Resonite
    ```
    *(Your folder will now have `rml_mods/ProKeyboardMod.dll` and `rml_libs/Whisper.net.dll`, `Microsoft.Extensions.AI.Abstractions.dll`, `0Harmony.dll`, and `runtimes/linux-x64/*.so` — plus `ProKeyboard.resonitepackage` right there ready to drag & drop onto Resonite.)*
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (2026-12-12) — Linux RML & Whisper Native Loading Fixes
+## `v0.1.0-beta.2` (2026-12-12) — Linux RML & Whisper Native Loading Fixes
 
 ### Fixed
 - **Linux RML Empty `Assembly.Location` Crash ([ProKeyboardMod.cs](ProKeyboardMod/ProKeyboardMod.cs)):** Added `ResolveRmlRoot()` and `SafeGetAssemblyLocation()` so when ResoniteModLoader loads mod assemblies from bytes on Linux (`Assembly.Location` is `""`), `Directory.GetParent("")` no longer throws `ArgumentException` during `OnEngineInit()` / `GetModelsDir()`.

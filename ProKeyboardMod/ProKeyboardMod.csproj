@@ -8,7 +8,7 @@
     <LangVersion>latest</LangVersion>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>0.1.0-beta.1</Version>
+    <Version>0.1.0-beta.2</Version>
 
     <!-- Auto-detect Resonite install via RESONITE_DIR or standard Windows/Linux/macOS Steam paths; override with -p:ResoniteDir=... -->
     <ResoniteDir Condition="'$(ResoniteDir)' == '' and '$(RESONITE_DIR)' != '' and Exists('$(RESONITE_DIR)/FrooxEngine.dll')">$(RESONITE_DIR)</ResoniteDir>
